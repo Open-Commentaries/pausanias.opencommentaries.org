@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+set -e
 #
 # REQUIREMENTS:
 # 1. Install jq: `sudo apt install jq` (Debian/Ubuntu) or `brew install jq` (Mac)
@@ -91,6 +92,7 @@ download_file() {
   fi
 
   assert_docx "$temp_file" "$label"
+  mkdir -p "$(dirname "$destination")"
   mv "$temp_file" "$destination"
   echo "Downloaded $label successfully."
 }
