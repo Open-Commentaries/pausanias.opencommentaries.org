@@ -34,6 +34,7 @@ export type Comment = {
   overlays?: string;
   page_ids?: string;
   start_offset?: string;
+  tags?: string[];
   transcript?: string;
   urn: string;
 };
@@ -225,9 +226,9 @@ export type Card = {
 };
 
 export type Tag = {
-  description: string;
+  count: number;
   name: string;
-  image: string;
+  slug: string;
 };
 
 export type Line = {

@@ -28,6 +28,8 @@ storybook-static
 
 # Source files
 *.docx
+static/commentaries/tlg0525.tlg001.apcip-nagy.md
+static/editions/tlg0525.tlg001.aprip-nagy.md
 
 .zed
 

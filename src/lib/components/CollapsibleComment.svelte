@@ -1,17 +1,21 @@
 <script lang="ts">
+	import { resolve } from '$app/paths';
+	import { getCommentPassageUrn, stringifyCommentCitation } from '$lib/comments';
+	import { slugifyTag } from '$lib/tags';
 	import type { Comment } from '$lib/types.js';
 
 	interface Props {
 		comment: Comment;
-		stringifyCommentCitation: (comment: Comment) => string;
 	}
 
-	let { comment, stringifyCommentCitation }: Props = $props();
+	let { comment }: Props = $props();
 
-	let isHighlighted = $derived(comment.isHighlighted);
-	let isOpen = $derived(isHighlighted);
+	let isHighlighted = $state(Boolean(comment.isHighlighted));
+	let isOpen = $state(Boolean(comment.isHighlighted));
+	const bodyId = $derived(`${comment.urn}-body`);
+	const citation = $derived(stringifyCommentCitation(comment));
 
-	function toggleDetails(_e: Event) {
+	function toggleDetails() {
 		isOpen = !isOpen;
 
 		if (!isOpen) {
@@ -21,41 +25,56 @@
 </script>
 
 <div
-	class="collapse-arrow collapse mb-2 rounded-xs border"
+	class="mb-2 rounded-xs border"
 	class:border-2={isHighlighted}
 	class:border-secondary={isOpen && isHighlighted}
-	class:collapse-open={isOpen}
 	id={comment.urn}
 >
-	<div
-		class="collapse-title"
-		role="button"
-		tabindex="0"
-		onclick={toggleDetails}
-		onkeyup={(event) => {
-			if (event.key === 'Enter') {
-				event.stopPropagation();
-				toggleDetails(event);
-			}
-		}}
-	>
-		<h3 class="text-b ase-content cursor-pointer text-sm font-bold">
-			<span class="text-sm font-medium text-slate-600"
-				><a data-sveltekit-reload href={`?gloss=${comment.urn}`}
-					>{stringifyCommentCitation(comment)}</a
-				></span
+	<div class="p-4">
+		<div class="flex items-start justify-between gap-3">
+			<h3 class="text-base-content text-sm font-bold">
+				<span class="text-sm font-medium text-slate-600">
+					<a
+						class="hover:underline"
+						href={`${resolve('/passages/[urn]', { urn: getCommentPassageUrn(comment) })}#${comment.urn}`}
+					>
+						{citation}
+					</a>
+				</span>
+			</h3>
+			<button
+				type="button"
+				class="btn btn-sm btn-ghost shrink-0"
+				aria-expanded={isOpen}
+				aria-controls={bodyId}
+				aria-label={`${isOpen ? 'Collapse' : 'Expand'} ${citation}`}
+				onclick={toggleDetails}
 			>
-		</h3>
+				{isOpen ? 'Hide' : 'Show'}
+			</button>
+		</div>
 		{#if comment.lemma}
-			<small class="mx-w-2xl mt-1 text-sm text-slate-600">
+			<small class="mx-w-2xl mt-1 block text-sm text-slate-600">
 				{comment.transcript || comment.lemma}
 			</small>
 		{/if}
+		{#if comment.tags?.length}
+			<div class="mt-2 flex flex-wrap gap-1" aria-label="Comment tags">
+				{#each comment.tags as tag (tag)}
+					<a
+						class="badge badge-outline text-xs hover:bg-base-200"
+						href={resolve('/tags/[slug]', { slug: slugifyTag(tag) })}
+					>
+						{tag}
+					</a>
+				{/each}
+			</div>
+		{/if}
 	</div>
-	<div class="collapse-content float-right">
-		<p class="comment-body prose max-w-2xl font-serif text-sm text-gray-800">
+	<div id={bodyId} hidden={!isOpen} class="border-t px-4 py-3">
+		<div class="comment-body prose max-w-2xl font-serif text-sm text-gray-800">
 			{@html comment.body}
-		</p>
+		</div>
 	</div>
 </div>
 

@@ -10,9 +10,10 @@ import remarkRehype from 'remark-rehype';
 import { unified } from 'unified';
 
 import CTS_URN from './cts_urn';
+import { hasCommentContent } from './comments';
 import { default as namedEntities } from '../../static/named-entity-annotations/tlg0525.tlg001.perseus-grc2.entities.json' with { type: 'json' };
 
-import type { PassageConfig } from './types';
+import type { Comment, CommentaryAttributes, PassageConfig } from './types';
 
 const CITABLE_PROPERTY_REGEX = /^:(?<name>[^:\n]+):\s+(?<value>.*)(?:\n|$)/;
 const URN_REGEX = /@(?<urn>[^\n]+)(?:\n|$)/u;
@@ -23,9 +24,11 @@ const MARKDOWN_PIPELINE = unified()
 	.use(remarkGfm)
 	.use(remarkRehype, { allowDangerousHtml: true })
 	.use(rehypeRaw)
+	.use(rehypeUrls, addBasePath)
 	.use(rehypeStringify);
 
 let tableOfContents: PassageConfig[] | null = null;
+let allComments: Promise<Comment[]> | null = null;
 
 /**
  * We need to rewrite image paths in the commentaries markdown
@@ -100,28 +103,35 @@ function createTableOfContents(paragraphUrns: CTS_URN[]) {
  * - [ ] separate bibliography, glossary, and abbreviations into their own pages
  */
 
-async function getNodesForURN(filename: string, passageUrn: CTS_URN) {
-	const aprip = fs.readFileSync(filename).toString('utf-8');
-	const asBlocks = parseText(aprip);
-	const passageRef = passageUrn.passageComponent?.split('.').slice(0, 2).join('.');
-	let blocks = asBlocks.filter(Boolean);
+export async function renderMarkdown(markdown: string): Promise<string> {
+	return String(await MARKDOWN_PIPELINE.process(markdown));
+}
 
-	const toc = createTableOfContents(blocks.map((b) => new CTS_URN(b?.urn as string)));
+async function renderCommentBlocks(blocks: Comment[]): Promise<Comment[]> {
+	return Promise.all(
+		blocks.map(async (block) => ({
+			...block,
+			body: await renderMarkdown(block.body)
+		}))
+	);
+}
+
+async function getNodesForURN(filename: string, passageUrn: CTS_URN) {
+	const source = fs.readFileSync(filename).toString('utf-8');
+	const asBlocks = parseText(source);
+	const passageRef = passageUrn.passageComponent?.split('.').slice(0, 2).join('.');
+	let blocks = asBlocks.filter((block): block is Comment => Boolean(block));
+
+	const toc = createTableOfContents(blocks.map((block) => new CTS_URN(block.urn)));
 
 	blocks = blocks.filter((block) => {
-		const blockUrn = new CTS_URN(block?.urn as string);
-		const blockPassage = blockUrn?.passageComponent?.split('.').slice(0, 2).join('.');
+		const blockUrn = new CTS_URN(block.urn);
+		const blockPassage = blockUrn.passageComponent?.split('.').slice(0, 2).join('.');
 
 		return blockPassage === passageRef;
 	});
 
-	// @ts-expect-error TODO: fix typescript thinking blocks can be undefined[]
-	blocks = await Promise.all(
-		blocks.map(async (block) => ({
-			...block,
-			body: String(await MARKDOWN_PIPELINE.process(block?.body))
-		}))
-	);
+	blocks = await renderCommentBlocks(blocks);
 
 	return { blocks, toc };
 }
@@ -140,6 +150,29 @@ export async function getPassage(urn: string) {
 	return { criticalText, comments, toc };
 }
 
+export function getAllComments(): Promise<Comment[]> {
+	if (!allComments) {
+		allComments = (async () => {
+			const source = fs
+				.readFileSync('static/commentaries/tlg0525.tlg001.apcip-nagy.md')
+				.toString('utf-8');
+			const comments = parseText(source).filter((block): block is Comment => {
+				if (!block) {
+					return false;
+				}
+
+				// Most URN blocks are placeholders or structural scroll/location
+				// markers. Leave those out of the comment and tag indexes.
+				return hasCommentContent(block);
+			});
+
+			return renderCommentBlocks(comments);
+		})();
+	}
+
+	return allComments;
+}
+
 export function getNamedEntitiesForPassage(urn: string) {
 	const keys = Object.keys(namedEntities);
 	const passageUrn = new CTS_URN(urn);
@@ -153,39 +186,76 @@ export function getNamedEntitiesForPassage(urn: string) {
 
 /** TODO: We also need to filter out some of the end-matter sections */
 
-export function parseText(markdownString: string) {
+export function parseText(markdownString: string): Array<Comment | undefined> {
 	const { attributes, body } = frontMatter(markdownString);
 	const citables = body
 		.split('\n---\n')
 		.map((g: string) => g.trim())
 		.filter((g: string) => g !== '');
 
-	return citables.map((citable: string) => parseCitable(attributes as object, citable));
+	return citables.map((citable: string) =>
+		parseCitable(attributes as CommentaryAttributes, citable)
+	);
 }
 
-export function parseCitable(attributes: object, citable: string) {
+function parseTagMetadata(value: string): string[] {
+	let tags: unknown;
+
+	try {
+		tags = JSON.parse(value);
+	} catch (error) {
+		throw new Error(`Invalid JSON in :tags: metadata: ${value}`, { cause: error });
+	}
+
+	if (!Array.isArray(tags) || !tags.every((tag) => typeof tag === 'string')) {
+		throw new Error(`Expected :tags: metadata to be an array of strings: ${value}`);
+	}
+
+	return tags as string[];
+}
+
+export function parseCitable(
+	attributes: CommentaryAttributes,
+	citable: string
+): Comment | undefined {
 	const match = citable.match(URN_REGEX);
 
 	if (match?.groups?.urn) {
 		const urn = match.groups.urn;
 		let withProperties = citable.replace(URN_REGEX, '').trim();
-		const citableProperties = {};
+		const citableProperties: Record<string, string> = {};
+		const tags: string[] = [];
 
 		let propMatch = withProperties.match(CITABLE_PROPERTY_REGEX);
 
 		while (propMatch?.groups?.name) {
-			// @ts-expect-error citableProperties are deliberately open-ended
-			citableProperties[propMatch.groups.name] = propMatch.groups.value;
+			const name = propMatch.groups.name;
+			const value = propMatch.groups.value;
+
+			if (name === 'tags') {
+				tags.push(...parseTagMetadata(value));
+			} else {
+				citableProperties[name] = value;
+			}
 
 			withProperties = withProperties.replace(CITABLE_PROPERTY_REGEX, '').trim();
 			propMatch = withProperties.match(CITABLE_PROPERTY_REGEX);
 		}
 
+		// A URN block can contain several commented sections, each with its own
+		// subject heading. Collect all of their tags and keep metadata out of the
+		// rendered prose rather than reading only the first heading in the block.
+		withProperties = withProperties.replace(/^:tags:[ \t]+(.*)$/gm, (_line, value: string) => {
+			tags.push(...parseTagMetadata(value));
+			return '';
+		});
+
 		return {
 			commentaryAttributes: attributes,
 			...citableProperties,
+			...(tags.length > 0 ? { tags: [...new Set(tags)] } : {}),
 			body: withProperties,
 			urn
-		};
+		} as Comment;
 	}
 }

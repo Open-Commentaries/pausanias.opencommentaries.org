@@ -10,12 +10,6 @@
   const { data } = $props();
   const { criticalText, comments, namedEntities, toc } = $derived(data);
 
-  const stringifyCommentCitation = (comment: Comment) => {
-    const { integerCitations } = new CTS_URN(comment.urn);
-
-    return `Nagy (2025) on ${integerCitations[0].join(".")}`;
-  };
-
   $effect(() => {
     const urn = new CTS_URN(page.params.urn as string);
 
@@ -56,7 +50,7 @@
 
   <section class="mx-4 flex-1">
     {#each comments as comment (comment?.urn)}
-      <CollapsibleComment comment={comment as Comment} {stringifyCommentCitation} />
+      <CollapsibleComment comment={comment as Comment} />
     {/each}
   </section>
 </div>

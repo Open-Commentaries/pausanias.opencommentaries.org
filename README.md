@@ -14,6 +14,16 @@ npx sv create
 npx sv create my-app
 ```
 
+## Source documents
+
+The source DOCX files and their generated Markdown are not tracked. The deploy workflow downloads the DOCX files and runs the Pandoc conversion scripts before building. To reproduce that locally, configure the Dropbox credentials described in `scripts/download.bash`, then run:
+
+```sh
+bash scripts/download.bash
+pnpm sources:process
+pnpm build
+```
+
 ## Developing
 
 Once you've created a project and installed dependencies with `npm install` (or `pnpm install` or `yarn`), start a development server:

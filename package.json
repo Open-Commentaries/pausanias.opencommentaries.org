@@ -15,7 +15,8 @@
     "named-entities-to-json": "./scripts/entitiesCSVtoJSON.js",
     "sources:process": "./scripts/aprip.bash && ./scripts/apcip.bash",
     "test:unit": "vitest",
-    "test": "npm run test:unit -- --run"
+    "test:pandoc": "bash scripts/test-apcip-tags.bash",
+    "test": "npm run test:unit -- --run && npm run test:pandoc"
   },
   "devDependencies": {
     "@chromatic-com/storybook": "^4.1.1",
